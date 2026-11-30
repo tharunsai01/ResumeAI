@@ -1,3 +1,4 @@
+import { escapeRegex } from '../utils/escapeRegex';
 import mongoose from 'mongoose';
 import {
   User,
@@ -47,7 +48,12 @@ export async function getAdminStats() {
     Complaint.countDocuments({ status: { $in: ['open', 'in_review', 'in_progress'] } }),
     Complaint.countDocuments(),
     Application.find().select('status'),
-    User.find().sort({ createdAt: -1 }).limit(5).select('fullName email role createdAt isVerified status'),
+    User.find({
+      $nor: [
+        { role: 'candidate', fullName: 'Selenium Demo Candidate', email: /^selenium-demo-[a-f0-9]+@example\.test$/i },
+        { role: 'candidate', fullName: /^Rehearsal Candidate \d+$/, email: /@example\.test$/i },
+      ],
+    }).sort({ createdAt: -1 }).limit(5).select('fullName email role createdAt isVerified status'),
     Job.find().sort({ createdAt: -1 }).limit(5).select('title companyName status createdAt workMode jobType'),
     Application.find().sort({ createdAt: -1 }).limit(5).populate('job', 'title').populate('candidate', 'fullName email').select('status createdAt job candidate'),
     AuditLog.find().sort({ createdAt: -1 }).limit(5),
@@ -135,7 +141,7 @@ export async function getAdminUsers(options: {
   if (options.role) query.role = options.role;
   if (options.status) query.status = options.status;
   if (options.search) {
-    const regex = new RegExp(options.search.trim(), 'i');
+    const regex = new RegExp(escapeRegex(options.search.trim()), 'i');
     query.$or = [{ fullName: regex }, { email: regex }];
   }
 
@@ -222,7 +228,7 @@ export async function getAdminJobs(options: {
   const query: Record<string, any> = {};
   if (options.status) query.status = options.status;
   if (options.search) {
-    const regex = new RegExp(options.search.trim(), 'i');
+    const regex = new RegExp(escapeRegex(options.search.trim()), 'i');
     query.$or = [{ title: regex }, { companyName: regex }];
   }
 
@@ -286,7 +292,7 @@ export async function getAuditLogs(options: {
 
   const query: any = {};
   if (options.action) query.action = options.action;
-  if (options.actorEmail) query.actorEmail = { $regex: options.actorEmail.trim(), $options: 'i' };
+  if (options.actorEmail) query.actorEmail = { $regex: escapeRegex(options.actorEmail.trim()), $options: 'i' };
   if (options.status) query.status = options.status;
 
   const [logs, total] = await Promise.all([
