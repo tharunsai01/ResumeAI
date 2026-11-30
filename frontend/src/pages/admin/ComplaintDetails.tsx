@@ -1,8 +1,9 @@
 import { useState } from "react"
+import { env } from "../../config/env"
 import { useParams, useNavigate } from "react-router-dom"
 import { AdminShell } from "../../components/layout/AdminShell"
 import { AdminPageHeader } from "../../components/admin/AdminPageHeader"
-import { PremiumCard, PremiumCardContent, PremiumCardHeader, PremiumCardTitle } from "../../components/ui/PremiumCard"
+import { PremiumCardContent, PremiumCardHeader, PremiumCardTitle } from "../../components/ui/PremiumCard"
 import { AdminEmptyState } from "../../components/admin/AdminEmptyState"
 import { useAdminComplaints } from "../../contexts/AdminComplaintsContext"
 import { ArrowLeft, MessageSquareX, ExternalLink, Activity, ArrowRight, ShieldAlert, CheckCircle2 } from "lucide-react"
@@ -13,12 +14,15 @@ import SpotlightCard from "../../components/ui/SpotlightCard";
 export default function AdminComplaintDetails() {
   const { complaintId } = useParams()
   const navigate = useNavigate()
-  const { getComplaintById, updateComplaintStatus, updateComplaintPriority, addInternalNote } = useAdminComplaints()
+  const { loading, loadError, getComplaintById, updateComplaintStatus, updateComplaintPriority, addInternalNote } = useAdminComplaints()
 
   const complaint = complaintId ? getComplaintById(complaintId) : undefined
 
   const [notes, setNotes] = useState("")
   const [resolutionNoteError, setResolutionNoteError] = useState(false)
+
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState("")
 
   // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null)
@@ -34,8 +38,8 @@ export default function AdminComplaintDetails() {
         <AdminPageHeader title="Complaint Details" />
         <AdminEmptyState 
           icon={MessageSquareX}
-          title="Complaint Not Found"
-          description="The requested complaint could not be found. The ID might be incorrect."
+          title={loading ? "Loading complaint…" : loadError ? "Could not load complaint" : "Complaint Not Found"}
+          description={loadError || (loading ? "" : "The requested complaint could not be found.")}
           action={
             <button 
               onClick={() => navigate('/admin/complaints')}
@@ -49,18 +53,28 @@ export default function AdminComplaintDetails() {
     )
   }
 
-  const handleStatusChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const newStatus = e.target.value as ComplaintStatus
+  const saveStatus = async (newStatus: ComplaintStatus) => {
+    if (saving) return
     
     if (newStatus === "Resolved") {
       if (!notes.trim()) {
         setResolutionNoteError(true)
+        document.getElementById("resolution-notes")?.focus()
         return
       }
     }
     
     setResolutionNoteError(false)
-    updateComplaintStatus(complaint.id, newStatus, newStatus === "Resolved" ? notes : undefined)
+    setSaveError("")
+    setSaving(true)
+    try {
+      await updateComplaintStatus(complaint.id, newStatus, newStatus === "Resolved" ? notes.trim() : undefined)
+    } catch {
+      setSaveError("Unable to save the complaint status. Please try again.")
+      return
+    } finally {
+      setSaving(false)
+    }
     
     if (newStatus === "Resolved") {
       setNotes("") // Clear after successful resolution
@@ -143,6 +157,7 @@ export default function AdminComplaintDetails() {
             <select 
               value={complaint.priority} 
               onChange={handlePriorityChange}
+              disabled={!env.useMock}
               className="text-sm font-medium bg-brand-light border border-brand-gray/30 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-brand-indigo w-full"
             >
               <option value="Low">Low</option>
@@ -155,7 +170,9 @@ export default function AdminComplaintDetails() {
             <span className="text-xs text-brand-navy/50 font-semibold uppercase mb-1">Status</span>
             <select 
               value={complaint.status} 
-              onChange={handleStatusChange}
+              onChange={event => void saveStatus(event.target.value as ComplaintStatus)}
+              disabled={saving}
+              aria-label="Complaint status"
               className="text-sm font-medium bg-brand-light border border-brand-gray/30 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-brand-indigo w-full"
             >
               <option value="Open">Open</option>
@@ -167,22 +184,24 @@ export default function AdminComplaintDetails() {
         </div>
       </SpotlightCard>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-        <div className="lg:col-span-2 space-y-6">
-          <PremiumCard>
-            <PremiumCardHeader className="pb-2 border-b border-brand-gray/20 mb-4">
+      {saveError && <p role="alert" className="mb-4 text-semantic-error">{saveError}</p>}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 items-start gap-4 mb-6">
+        <div className="min-w-0 lg:col-span-2 space-y-4">
+          <section className="rounded-xl border border-brand-gray/30 bg-white shadow-sm dark:bg-slate-900">
+            <PremiumCardHeader className="p-4 border-b border-brand-gray/20">
               <PremiumCardTitle className="text-lg font-display font-semibold text-brand-navy">Complaint Description</PremiumCardTitle>
             </PremiumCardHeader>
-            <PremiumCardContent>
-              <p className="text-brand-navy/80 whitespace-pre-wrap">{complaint.description}</p>
+            <PremiumCardContent className="p-4">
+              <p className="text-brand-navy/80 whitespace-pre-wrap break-words">{complaint.description}</p>
             </PremiumCardContent>
-          </PremiumCard>
+          </section>
 
-          <PremiumCard>
-            <PremiumCardHeader className="pb-2 border-b border-brand-gray/20 mb-4">
+          <section className="rounded-xl border border-brand-gray/30 bg-white shadow-sm dark:bg-slate-900">
+            <PremiumCardHeader className="p-4 border-b border-brand-gray/20">
               <PremiumCardTitle className="text-lg font-display font-semibold text-brand-navy">Resolution</PremiumCardTitle>
             </PremiumCardHeader>
-            <PremiumCardContent>
+            <PremiumCardContent className="p-4">
               {complaint.status === "Resolved" || complaint.status === "Closed" ? (
                 <div className="bg-semantic-success/5 border border-semantic-success/20 rounded-lg p-4">
                   <div className="flex items-center gap-2 text-semantic-success font-semibold mb-2">
@@ -190,45 +209,50 @@ export default function AdminComplaintDetails() {
                   </div>
                   <p className="text-brand-navy/80 mb-3">{complaint.resolutionNotes}</p>
                   <div className="text-xs text-brand-navy/60">
-                    Resolved by {complaint.resolvedBy} on {complaint.resolvedAt}
+                    {complaint.resolvedBy && <>Resolved by {complaint.resolvedBy} </>}{complaint.resolvedAt}
                   </div>
                 </div>
               ) : (
                 <div>
-                  <label className="block text-sm font-medium text-brand-navy mb-2">Internal Admin Notes</label>
+                  <label htmlFor="resolution-notes" className="block text-sm font-medium text-brand-navy mb-2">{env.useMock ? "Internal Admin Notes" : "Resolution notes"}</label>
                   <textarea
+                    id="resolution-notes"
+                    maxLength={2000}
+                    aria-invalid={resolutionNoteError}
                     value={notes}
                     onChange={(e) => {
                       setNotes(e.target.value)
                       if (e.target.value.trim()) setResolutionNoteError(false)
                     }}
-                    placeholder="Add resolution notes or internal updates..."
-                    className={`w-full h-32 px-4 py-3 bg-white border ${resolutionNoteError ? 'border-semantic-error ring-1 ring-semantic-error' : 'border-brand-gray/30'} rounded-lg text-sm text-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-indigo/50 resize-none mb-2`}
+                    placeholder={env.useMock ? "Add resolution notes or internal updates..." : "Add a response before marking this complaint as resolved"}
+                    className={`w-full h-24 px-4 py-3 bg-white border ${resolutionNoteError ? 'border-semantic-error ring-1 ring-semantic-error' : 'border-brand-gray/30'} rounded-lg text-sm text-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-indigo/50 resize-none mb-2`}
                   />
                   {resolutionNoteError && (
                     <p className="text-sm text-semantic-error mb-3">Please add a resolution note before marking this complaint as resolved.</p>
                   )}
-                  <div className="flex sm:justify-end">
-                    <button 
-                      onClick={handleAddNote}
-                      disabled={!notes.trim()}
-                      className="w-full sm:w-auto px-4 py-2 bg-brand-indigo text-white rounded-lg hover:bg-brand-indigo/90 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed justify-center"
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {env.useMock && <button type="button" onClick={handleAddNote} disabled={!notes.trim()} className="rounded-lg px-3 py-2 text-sm">Save Notes</button>}
+                    <button
+                      type="button"
+                      onClick={() => void saveStatus("Resolved")}
+                      disabled={saving}
+                      className="rounded-lg bg-brand-indigo px-4 py-2 text-sm font-medium text-white hover:bg-brand-indigo/90 disabled:opacity-50"
                     >
-                      Save Notes
+                      {saving ? "Saving…" : "Resolve Complaint"}
                     </button>
                   </div>
                 </div>
               )}
             </PremiumCardContent>
-          </PremiumCard>
+          </section>
         </div>
 
-        <div className="space-y-6">
-          <PremiumCard>
-            <PremiumCardHeader className="pb-2 border-b border-brand-gray/20 mb-4">
+        <div className="min-w-0 space-y-4">
+          <section className="rounded-xl border border-brand-gray/30 bg-white shadow-sm dark:bg-slate-900">
+            <PremiumCardHeader className="p-4 border-b border-brand-gray/20">
               <PremiumCardTitle className="text-lg font-display font-semibold text-brand-navy">Information</PremiumCardTitle>
             </PremiumCardHeader>
-            <PremiumCardContent className="space-y-4">
+            <PremiumCardContent className="space-y-3 p-4">
               <div>
                 <span className="text-xs text-brand-navy/50 font-semibold uppercase block mb-1">Category</span>
                 <span className="text-sm font-medium text-brand-navy">{complaint.category}</span>
@@ -242,13 +266,13 @@ export default function AdminComplaintDetails() {
                 <span className="text-sm font-medium text-brand-navy">{complaint.updatedAt}</span>
               </div>
             </PremiumCardContent>
-          </PremiumCard>
+          </section>
 
-          <PremiumCard>
-            <PremiumCardHeader className="pb-2 border-b border-brand-gray/20 mb-4">
+          <section className="rounded-xl border border-brand-gray/30 bg-white shadow-sm dark:bg-slate-900">
+            <PremiumCardHeader className="p-4 border-b border-brand-gray/20">
               <PremiumCardTitle className="text-lg font-display font-semibold text-brand-navy">Submitted By</PremiumCardTitle>
             </PremiumCardHeader>
-            <PremiumCardContent className="space-y-4">
+            <PremiumCardContent className="space-y-3 p-4">
               <div>
                 <span className="text-xs text-brand-navy/50 font-semibold uppercase block mb-1">Name</span>
                 <span className="text-sm font-medium text-brand-navy">{complaint.submittedBy.name}</span>
@@ -272,14 +296,14 @@ export default function AdminComplaintDetails() {
                 View User <ExternalLink className="w-4 h-4" />
               </button>
             </PremiumCardContent>
-          </PremiumCard>
+          </section>
 
-          <PremiumCard>
-            <PremiumCardHeader className="pb-2 border-b border-brand-gray/20 mb-4 flex flex-row items-center justify-between">
+          <section className="rounded-xl border border-brand-gray/30 bg-white shadow-sm dark:bg-slate-900">
+            <PremiumCardHeader className="p-4 border-b border-brand-gray/20 flex flex-row items-center justify-between">
               <PremiumCardTitle className="text-lg font-display font-semibold text-brand-navy">Complaint Activity</PremiumCardTitle>
               <Activity className="w-4 h-4 text-brand-navy/40" />
             </PremiumCardHeader>
-            <PremiumCardContent>
+            <PremiumCardContent className="p-4">
               <div className="space-y-4">
                 {complaint.activity.map((act, i) => (
                   <div key={i} className="flex gap-4 relative">
@@ -297,7 +321,7 @@ export default function AdminComplaintDetails() {
                 ))}
               </div>
             </PremiumCardContent>
-          </PremiumCard>
+          </section>
 
           <div className="bg-brand-light/50 border border-brand-gray/20 rounded-xl p-4">
             <h3 className="font-semibold text-brand-navy mb-2 flex items-center gap-2">
